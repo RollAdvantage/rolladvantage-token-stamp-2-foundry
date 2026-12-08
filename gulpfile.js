@@ -1,20 +1,18 @@
 const gulp = require('gulp');
-const sass = require('gulp-sass');
+const sass = require('gulp-sass')(require('sass'));
 const rename = require('gulp-rename');
 const zip = require('gulp-zip');
 
-const rollup = require('rollup');
-const { terser } = require('rollup-plugin-terser');
+const { rollup } = require('rollup');
+const terser = require('@rollup/plugin-terser');
 
 const fs = require('fs');
 
 const package = require('./package.json');
 const moduleName = package.name;
 
-sass.compiler = require('node-sass');
-
 const bundleTask = () => {
-	return rollup.rollup({
+	return rollup({
 		input: './src/index.js',
 		plugins: [
 			terser()
@@ -30,24 +28,22 @@ const bundleTask = () => {
 
 const moduleTask = (cb) => {
 	const module = {
-		"name": moduleName,
+		"id": moduleName,
 		"title": package.title,
 		"description": package.description,
 		"version": package.version,
-		"author": package.author,
+		"authors": package.authors,
 		"url": package.url,
 		"manifest": package.manifest,
 		"download": package.download,
 		"readme": package.readme,
 		"changelog": package.changelog,
 		"bugs": package.bugs,
-		"minimumCoreVersion": package.minimumCoreVersion,
-		"compatibleCoreVersion": package.compatibleCoreVersion,
+		"compatibility": package.compatibility,
 		"scripts": [
 			`${moduleName}.js`
 		],
-		"styles": [],
-		"packs": []
+		"styles": []
 	};
 
 	if ('MANIFEST' in process.env) {
@@ -77,24 +73,20 @@ const stylesTask = (cb) => {
 	cb();
 };
 
-const templateTask = (cb) => {
-	const mainPath = './templates/wrapper-template.html';
-	if (fs.existsSync(mainPath)) {
-		return gulp.src(mainPath)
-			.pipe(gulp.dest('./devbuild/templates'));
-	}
-	cb();
+const assetsTask = () => {
+	return gulp.src('./assets/**/*')
+		.pipe(gulp.dest('./devbuild/assets'));
 };
 
-const outputToFoundryTask = (cb) =>{
-	const foundryPath = "C:\\FoundryVTT\\Data\\modules\\rolladvantage-token-stamp-2-foundry";
-	const mainPath = "./devbuild/**/*";
-	return gulp.src(mainPath)
-		.pipe(gulp.dest(foundryPath));
+// Set FOUNDRY_MODULES to your Foundry "Data/modules" folder to use `npm run build`.
+const outputToFoundryTask = () => {
+	const modulesPath = process.env.FOUNDRY_MODULES || "C:\\FoundryVTT\\Data\\modules";
+	return gulp.src("./devbuild/**/*")
+		.pipe(gulp.dest(`${modulesPath}/${moduleName}`));
 };
 
-const devToDist = (cb) =>{
-	return gulp.src( "./devbuild/**/*")
+const devToDist = () => {
+	return gulp.src("./devbuild/**/*")
 		.pipe(gulp.dest("./dist"));
 };
 
@@ -104,14 +96,22 @@ const zipBuild = () => {
 		.pipe(gulp.dest('./releases'));
 };
 
+const cleanTask = (cb) => {
+	fs.rmSync('./devbuild', { recursive: true, force: true });
+	fs.rmSync('./dist', { recursive: true, force: true });
+	cb();
+};
+
+const buildSteps = [cleanTask, bundleTask, stylesTask, assetsTask, moduleTask];
+
 gulp.task('bundle', bundleTask);
 gulp.task('module', moduleTask);
 gulp.task('styles', stylesTask);
-gulp.task('templates', templateTask);
+gulp.task('assets', assetsTask);
 gulp.task('toFoundry', outputToFoundryTask);
 
-gulp.task('build', gulp.series(bundleTask, stylesTask, templateTask, moduleTask, outputToFoundryTask));
-gulp.task('release', gulp.series(bundleTask, stylesTask, templateTask, moduleTask, devToDist, zipBuild));
+gulp.task('build', gulp.series(...buildSteps, outputToFoundryTask));
+gulp.task('release', gulp.series(...buildSteps, devToDist, zipBuild));
 
 gulp.task('watch', () => {
 	gulp.watch('src/**/*.js', bundleTask);
